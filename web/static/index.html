@@ -57,13 +57,14 @@
           <input type="search" id="search" placeholder="Filter URLs&hellip;">
           <label><input type="checkbox" id="byMethod" checked> Split by method</label>
           <label><input type="checkbox" id="ignoreQuery" checked> Ignore query string</label>
+          <label title="/products/1, /products/2 -> /products/{id}"><input type="checkbox" id="groupParams"> Group path parameters</label>
         </div>
       </div>
       <table class="table" id="freqTable">
         <thead><tr>
           <th data-sort="count" class="num sortable">Count</th>
           <th data-sort="method" class="sortable">Method</th>
-          <th data-sort="url" class="sortable">URL</th>
+          <th data-sort="url" class="sortable" id="urlHead">URL</th>
           <th>Status codes</th>
           <th data-sort="avg" class="num sortable">Avg ms</th>
         </tr></thead>

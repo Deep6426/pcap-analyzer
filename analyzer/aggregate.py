@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from .models import Exchange, HttpMessage, OtherStream, header
+from .templating import path_template
 
 TEXT_TYPES = ("text/", "application/json", "application/xml", "application/javascript",
               "application/x-www-form-urlencoded", "+json", "+xml", "application/graphql")
@@ -22,11 +23,19 @@ class AnalysisResult:
     findings: List[dict] = field(default_factory=list)
 
     # ---------------------------------------------------------- frequency
-    def url_frequency(self, by_method: bool = True, ignore_query: bool = True) -> List[dict]:
-        """One row per endpoint, most frequent first."""
+    def url_frequency(self, by_method: bool = True, ignore_query: bool = True,
+                      group_params: bool = False) -> List[dict]:
+        """One row per endpoint, most frequent first.
+
+        group_params=True merges URLs that differ only in path parameters
+        (/products/1, /products/2 -> /products/{id}); the query string is then always ignored.
+        """
         groups: Dict[tuple, List[Exchange]] = defaultdict(list)
         for e in self.exchanges:
-            url = f"http://{e.host}{e.path}" if ignore_query else e.url
+            if group_params:
+                url = f"http://{e.host}{path_template(e.path)}"
+            else:
+                url = f"http://{e.host}{e.path}" if ignore_query else e.url
             key = (e.request.method if by_method else "*", url)
             groups[key].append(e)
         rows = []
@@ -37,6 +46,7 @@ class AnalysisResult:
                 "method": method, "url": url, "count": len(items),
                 "statuses": dict(statuses.most_common()),
                 "avg_ms": round(sum(durations) / len(durations), 2) if durations else None,
+                "distinct_urls": len({x.url for x in items}),
                 "exchange_ids": [x.id for x in items],
             })
         rows.sort(key=lambda r: (-r["count"], r["url"], r["method"]))
@@ -50,6 +60,7 @@ class AnalysisResult:
             "http_requests": len(ex),
             "unique_urls": len({(e.host, e.path) for e in ex}),
             "unique_endpoints": len({(e.request.method, e.host, e.path) for e in ex}),
+            "endpoint_templates": len({(e.request.method, e.host, path_template(e.path)) for e in ex}),
             "hosts": dict(Counter(e.host for e in ex).most_common()),
             "methods": dict(Counter(e.request.method for e in ex).most_common()),
             "status_codes": {str(k): v for k, v in sorted(status.items())},
@@ -60,11 +71,13 @@ class AnalysisResult:
         }
 
     # ---------------------------------------------------------- export
-    def to_dict(self, max_body: int = 65536, by_method: bool = True, ignore_query: bool = True) -> dict:
+    def to_dict(self, max_body: int = 65536, by_method: bool = True, ignore_query: bool = True,
+                group_params: bool = False) -> dict:
         return {
             "file": self.file,
             "summary": self.summary(),
-            "url_frequency": self.url_frequency(by_method, ignore_query),
+            "url_frequency": self.url_frequency(by_method, ignore_query, group_params),
+            "endpoint_templates": self.url_frequency(by_method=True, group_params=True),
             "exchanges": [exchange_to_dict(e, max_body) for e in self.exchanges],
             "non_http_connections": [o.__dict__ for o in self.other_streams],
             "findings": self.findings,
@@ -116,6 +129,7 @@ def exchange_to_dict(e: Exchange, max_body: int = 65536) -> dict:
     d = {
         "id": e.id, "connection": e.conn_id, "client": e.client, "server": e.server,
         "url": e.url, "host": e.host, "path": e.path, "query": e.query,
+        "path_template": path_template(e.path),
         "duration_ms": e.duration_ms,
         "request": {"ts": r.ts, "method": r.method, "target": r.target, "version": r.version,
                     "headers": [list(h) for h in r.headers], "body": render_body(r, max_body)},

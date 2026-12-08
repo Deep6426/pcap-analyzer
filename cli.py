@@ -6,6 +6,7 @@ Examples:
   python cli.py samples/sample.pcap --filter /login --details
   python cli.py samples/sample.pcap --json report.json
   python cli.py samples/sample.pcap --keep-query --no-method   # count full URLs incl. query string
+  python cli.py samples/sample.pcap --group-params             # /products/1, /products/2 -> /products/{id}
 """
 import argparse
 import json
@@ -35,7 +36,8 @@ def print_summary(con: Console, result):
         f"[bold]Packets:[/] {s['packets']}  (TCP {s['tcp_packets']})   "
         f"[bold]TCP connections:[/] {s['tcp_connections']}   [bold]HTTP connections:[/] {s['http_connections']}",
         f"[bold]HTTP requests:[/] {s['http_requests']}   [bold]Unique URLs:[/] {s['unique_urls']}   "
-        f"[bold]Unique endpoints:[/] {s['unique_endpoints']}",
+        f"[bold]Unique endpoints:[/] {s['unique_endpoints']}   "
+        f"[bold]Endpoint patterns:[/] {s['endpoint_templates']}",
         "[bold]Methods:[/] " + ", ".join(f"{k} {v}" for k, v in s["methods"].items()),
         "[bold]Status codes:[/] " + ", ".join(f"{status_text(k)} x{v}" for k, v in s["status_codes"].items()),
         "[bold]Hosts:[/] " + ", ".join(f"{k} ({v})" for k, v in s["hosts"].items()),
@@ -49,16 +51,20 @@ def print_summary(con: Console, result):
     con.print(Panel("\n".join(lines), title="PCAP HTTP Analyzer", border_style="blue"))
 
 
-def print_frequency(con: Console, rows):
-    t = Table(title="URL frequency", box=box.SIMPLE_HEAVY, show_lines=False)
+def print_frequency(con: Console, rows, grouped=False):
+    title = "Endpoint frequency (path parameters grouped)" if grouped else "URL frequency"
+    t = Table(title=title, box=box.SIMPLE_HEAVY, show_lines=False)
     t.add_column("#", justify="right", style="dim")
     t.add_column("Count", justify="right", style="bold")
     t.add_column("Method")
-    t.add_column("URL", overflow="fold")
+    t.add_column("Endpoint" if grouped else "URL", overflow="fold")
+    if grouped:
+        t.add_column("Distinct URLs", justify="right")
     t.add_column("Status codes")
     t.add_column("Avg ms", justify="right")
     for i, r in enumerate(rows, 1):
-        t.add_row(str(i), str(r["count"]), r["method"], r["url"],
+        extra = [str(r["distinct_urls"])] if grouped else []
+        t.add_row(str(i), str(r["count"]), r["method"], r["url"], *extra,
                   " ".join(f"{status_text(k)}x{v}" for k, v in r["statuses"].items()),
                   "" if r["avg_ms"] is None else f"{r['avg_ms']:.2f}")
     con.print(t)
@@ -129,6 +135,8 @@ def main(argv=None):
     ap.add_argument("--json", metavar="FILE", help="write the full analysis to a JSON file ('-' for stdout)")
     ap.add_argument("--keep-query", action="store_true", help="count URLs including their query string")
     ap.add_argument("--no-method", action="store_true", help="count URLs regardless of HTTP method")
+    ap.add_argument("--group-params", "-g", action="store_true",
+                    help="group URLs that differ only in path parameters (/users/1, /users/2 -> /users/{id})")
     ap.add_argument("--max-body", type=int, default=65536, help="max body characters to include (default 65536)")
     a = ap.parse_args(argv)
 
@@ -140,7 +148,8 @@ def main(argv=None):
         sys.exit(f"error: {e}")
 
     if a.json:
-        data = result.to_dict(a.max_body, by_method=not a.no_method, ignore_query=not a.keep_query)
+        data = result.to_dict(a.max_body, by_method=not a.no_method, ignore_query=not a.keep_query,
+                              group_params=a.group_params)
         if a.json == "-":
             print(json.dumps(data, indent=2, ensure_ascii=False))
             return
@@ -149,10 +158,11 @@ def main(argv=None):
 
     con = Console()
     print_summary(con, result)
-    rows = result.url_frequency(by_method=not a.no_method, ignore_query=not a.keep_query)
+    rows = result.url_frequency(by_method=not a.no_method, ignore_query=not a.keep_query,
+                                group_params=a.group_params)
     if a.filter:
         rows = [r for r in rows if a.filter in r["url"]]
-    print_frequency(con, rows)
+    print_frequency(con, rows, grouped=a.group_params)
     print_findings(con, result.findings)
     if a.details:
         print_details(con, result, a.filter, a.max_body)

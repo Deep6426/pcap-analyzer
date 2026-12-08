@@ -56,16 +56,18 @@ function bars(el, rows) {
 
 // ------------------------------------------------------------------ frequency (recomputed client-side for the toggles)
 function frequency() {
-  const byMethod = $("byMethod").checked, ignoreQ = $("ignoreQuery").checked;
+  const byMethod = $("byMethod").checked, group = $("groupParams").checked;
+  const ignoreQ = group || $("ignoreQuery").checked;
   const q = $("search").value.trim().toLowerCase();
   const groups = new Map();
   for (const e of DATA.exchanges) {
-    const url = ignoreQ ? `http://${e.host}${e.path}` : e.url;
+    const url = group ? `http://${e.host}${e.path_template}` : ignoreQ ? `http://${e.host}${e.path}` : e.url;
     const method = byMethod ? e.request.method : "*";
     const key = method + " " + url;
-    if (!groups.has(key)) groups.set(key, { method, url, ids: [], statuses: {}, durs: [] });
+    if (!groups.has(key)) groups.set(key, { method, url, ids: [], statuses: {}, durs: [], urls: new Set() });
     const g = groups.get(key);
     g.ids.push(e.id);
+    g.urls.add(e.url);
     const st = e.response ? String(e.response.status) : "none";
     g.statuses[st] = (g.statuses[st] || 0) + 1;
     if (e.duration_ms != null) g.durs.push(e.duration_ms);
@@ -92,7 +94,7 @@ function renderTable() {
     <tr data-i="${i}">
       <td class="num count">${r.count}</td>
       <td>${r.method === "*" ? '<span class="m">ANY</span>' : methodTag(r.method)}</td>
-      <td class="url">${esc(r.url)}</td>
+      <td class="url">${esc(r.url).replace(/\{(\w+)\}/g, '<span class="param">{$1}</span>')}${r.urls.size > 1 && $("groupParams").checked ? `<div class="variants">${r.urls.size} distinct URLs</div>` : ""}</td>
       <td>${Object.entries(r.statuses).map(([k, v]) => statusTag(k, v)).join("")}</td>
       <td class="num">${r.avg == null ? "-" : r.avg.toFixed(2)}</td>
     </tr>`).join("") || `<tr><td colspan="5" class="muted">No HTTP requests found in this capture.</td></tr>`;
@@ -104,7 +106,11 @@ document.querySelectorAll("#freqTable th.sortable").forEach((th) => th.addEventL
   else { sortKey = th.dataset.sort; sortAsc = sortKey === "url" || sortKey === "method"; }
   renderTable();
 }));
-["search", "byMethod", "ignoreQuery"].forEach((id) => $(id).addEventListener("input", renderTable));
+["search", "byMethod", "ignoreQuery", "groupParams"].forEach((id) => $(id).addEventListener("input", () => {
+  $("ignoreQuery").disabled = $("groupParams").checked;
+  $("urlHead").textContent = $("groupParams").checked ? "Endpoint" : "URL";
+  renderTable();
+}));
 
 // ------------------------------------------------------------------ main render
 function render() {
@@ -117,7 +123,7 @@ function render() {
     ["Hosts", Object.keys(s.hosts).length], ["TCP connections", s.tcp_connections],
     ["Encrypted conns", s.encrypted_connections],
     ["Avg response", avg.length ? (avg.reduce((a, e) => a + e.duration_ms, 0) / avg.length).toFixed(2) + " ms" : "-"],
-    ["Packets", s.packets],
+    ["Endpoint patterns", s.endpoint_templates],
   ];
   $("cards").innerHTML = cards.map(([k, v]) => `<div class="card"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("");
 

@@ -1,5 +1,7 @@
 # PCAP HTTP Analyzer
 
+[![tests](https://github.com/Deep6426/pcap-analyzer/actions/workflows/tests.yml/badge.svg)](https://github.com/Deep6426/pcap-analyzer/actions/workflows/tests.yml)
+
 Give it a packet capture (`.pcap` / `.pcapng`) and it tells you **which URLs were called, their request & response headers and bodies, and how often each URL was hit** — from the command line or a small web dashboard.
 
 Built for the Akto internship take-home assignment (Option 3: *pcap file analyser*).
@@ -11,6 +13,7 @@ Built for the Akto internship take-home assignment (Option 3: *pcap file analyse
 ## Features
 
 - **URL frequency** — every endpoint with call count, status-code breakdown and average response time. Toggle *split by method* and *ignore query string*.
+- **Endpoint discovery** — optionally groups URLs that differ only in path parameters into one endpoint pattern (`/products/1`, `/products/2` → `/products/{id}`), recognising numeric ids, UUIDs, hashes, dates, emails and long tokens.
 - **Full request/response view** — start line, all headers (order and duplicates preserved), and bodies, pretty-printed when JSON.
 - **Real TCP reassembly** — written from scratch: handles out-of-order segments, retransmissions, overlapping data and missing packets (marked as *incomplete* rather than silently wrong).
 - **Real HTTP/1.x parsing** — keep-alive (many requests per connection), `Content-Length`, `Transfer-Encoding: chunked`, read-until-close bodies, `HEAD` / `204` / `304` (no body), `100 Continue`, `101 Switching Protocols`.
@@ -20,7 +23,7 @@ Built for the Akto internship take-home assignment (Option 3: *pcap file analyse
 - **Security observations** (a small nod to API security): secrets/passwords or `Authorization` headers sent over plaintext HTTP, cookies without `Secure`/`HttpOnly`, server version disclosure, 5xx errors.
 - **Input formats** — pcap and pcapng; Ethernet, BSD loopback (macOS `lo0`), Linux cooked capture (SLL/SLL2, `tcpdump -i any`), raw IP; IPv4 and IPv6.
 - **Exports** — full JSON report from the CLI.
-- **Tested** — 19 pytest tests built on synthetic captures that reproduce each edge case exactly.
+- **Tested** — 28 pytest tests built on synthetic captures that reproduce each edge case exactly, run automatically by GitHub Actions on Linux and Windows.
 
 ## Screenshots
 
@@ -30,6 +33,8 @@ Built for the Akto internship take-home assignment (Option 3: *pcap file analyse
 | Upload page | Request & response side by side |
 | ![gzip](docs/screenshots/04-gzip-decoded.png) | ![CLI](docs/screenshots/05-cli-summary.png) |
 | gzip body decoded automatically | CLI summary |
+| ![Grouped](docs/screenshots/06-endpoint-grouping.png) | ![CLI grouped](docs/screenshots/07-cli-grouped.png) |
+| Path parameters grouped into endpoint patterns | Same in the CLI (`--group-params`) |
 
 ---
 
@@ -50,6 +55,7 @@ python cli.py samples/sample.pcap --details             # every request/response
 python cli.py samples/sample.pcap --filter /login --details
 python cli.py samples/sample.pcap --json report.json    # full machine-readable report
 python cli.py samples/sample.pcap --keep-query --no-method
+python cli.py samples/sample.pcap --group-params             # /products/1, /products/2 -> /products/{id}
 ```
 
 **Web dashboard**
@@ -123,6 +129,7 @@ The bundled `samples/sample.pcap` contains 50 HTTP requests (GET/POST/PUT/DELETE
       │                 non-HTTP connections -> TLS (with SNI) or "unknown"
       │
  [5] aggregate.py ..... URL frequency, summary stats, security observations, JSON export
+      │  templating.py .. path-parameter detection for endpoint grouping
       │
  [6] cli.py  |  web/app.py + web/static/  (FastAPI + plain JS, no build step)
 ```
@@ -153,7 +160,7 @@ docs/          screenshots
 The brief leaves some things open; these are the choices I made:
 
 1. **"URLs called" means HTTP requests.** URLs are rebuilt as `http://<Host header><path>?<query>` (falls back to the server IP:port when there is no `Host`).
-2. **Frequency** = number of requests per endpoint, grouped by **method + host + path**, with the query string ignored by default. Both choices can be toggled (`--no-method`, `--keep-query`, or the checkboxes in the dashboard).
+2. **Frequency** = number of requests per endpoint, grouped by **method + host + path**, with the query string ignored by default. Both choices can be toggled (`--no-method`, `--keep-query`, or the checkboxes in the dashboard). Grouping by path parameters is off by default, so the default view answers the brief literally (exact URLs), and can be switched on with `--group-params` / *Group path parameters*.
 3. **HTTPS cannot be decrypted** from a pcap alone. Encrypted connections are detected and reported with their SNI hostname and byte counts, but their headers/bodies are out of scope. Test traffic was therefore generated over plain HTTP against a local server.
 4. **HTTP/1.0 and HTTP/1.1 only.** HTTP/2 and HTTP/3 (QUIC, which is UDP) are out of scope; they are almost always encrypted anyway.
 5. Bodies are shown as text when the content type is textual (JSON is pretty-printed); binary bodies show their size and a hex preview. Bodies over 64 KB are cut **for display only** — sizes are always the real ones.
@@ -164,4 +171,5 @@ The brief leaves some things open; these are the choices I made:
 - HTTP/2 (h2c) and WebSocket frames after an upgrade are not decoded.
 - IP fragments are not reassembled (rare for TCP).
 - Everything is processed in memory; very large captures (GBs) would need streaming per connection.
-- Possible extensions: OpenAPI spec generation from observed endpoints (path parameter detection like `/users/{id}`), HAR export, filtering by host/status in the CLI.
+- Path-parameter detection is pattern-based (ids, UUIDs, hashes, ...); a word-like parameter such as `/users/alice` is not detected. Learning variable segments from how many distinct values appear at a position would catch those.
+- Possible extensions: OpenAPI spec generation from the discovered endpoint patterns, HAR export, filtering by host/status in the CLI.

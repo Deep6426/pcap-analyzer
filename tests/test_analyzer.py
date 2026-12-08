@@ -172,3 +172,31 @@ def test_sample_capture_regression():
     assert big and big[0].response.status == 200
     d = r.to_dict()
     json.dumps(d)                                            # fully serialisable
+
+
+@pytest.mark.parametrize("path,expected", [
+    ("/products/42", "/products/{id}"),
+    ("/users/7/orders/1001", "/users/{id}/orders/{id}"),
+    ("/items/3f2b8c1e-9d4a-4c2b-8e1f-0a1b2c3d4e5f", "/items/{uuid}"),
+    ("/files/9f86d081884c7d659a2feaa0c55ad015", "/files/{hash}"),
+    ("/reports/2026-12-08", "/reports/{date}"),
+    ("/api/v1/users", "/api/v1/users"),            # version prefix and words untouched
+    ("/users/me", "/users/me"),
+    ("/", "/"),
+])
+def test_path_template(path, expected):
+    from analyzer.templating import path_template
+    assert path_template(path) == expected
+
+
+def test_group_params_frequency():
+    c = Conv()
+    for pid in (1, 2, 3, 2):
+        c.send(True, b"GET /products/%d HTTP/1.1\r\nHost: shop\r\n\r\n" % pid)
+        c.send(False, RESP)
+    r = analyze(simple(c))
+    assert len(r.url_frequency()) == 3                       # literal URLs
+    grouped = r.url_frequency(group_params=True)
+    assert len(grouped) == 1
+    assert grouped[0]["url"] == "http://shop/products/{id}"
+    assert grouped[0]["count"] == 4 and grouped[0]["distinct_urls"] == 3
