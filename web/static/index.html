@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PCAP HTTP Analyzer</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">&#9671;</span> PCAP HTTP Analyzer</div>
+  <div class="file-name" id="fileName"></div>
+  <div class="actions">
+    <button class="btn ghost" id="sampleBtn">Load sample</button>
+    <label class="btn primary">Upload pcap<input type="file" id="fileInput" accept=".pcap,.pcapng,.cap" hidden></label>
+  </div>
+</header>
+
+<main>
+  <section id="empty" class="dropzone">
+    <div class="drop-inner">
+      <div class="drop-icon">&#8679;</div>
+      <h2>Drop a .pcap / .pcapng file here</h2>
+      <p>See every HTTP URL called, request &amp; response headers and bodies, and how often each URL was hit.</p>
+      <p class="hint">Capture one with <code>sudo tcpdump -i any -w capture.pcap port 80</code>, or click <b>Load sample</b>.</p>
+    </div>
+  </section>
+
+  <div id="loading" class="loading hidden">Analyzing capture&hellip;</div>
+  <div id="error" class="error hidden"></div>
+
+  <section id="report" class="hidden">
+    <div class="cards" id="cards"></div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h3>Top URLs</h3>
+        <div id="topChart" class="bars"></div>
+      </div>
+      <div class="panel">
+        <h3>Status codes</h3>
+        <div id="statusChart" class="bars"></div>
+        <h3 class="mt">Methods</h3>
+        <div id="methodChips" class="chips"></div>
+      </div>
+    </div>
+
+    <div class="panel" id="findingsPanel">
+      <h3>Security observations <span class="sub">plaintext HTTP</span></h3>
+      <div id="findings"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>URL frequency</h3>
+        <div class="controls">
+          <input type="search" id="search" placeholder="Filter URLs&hellip;">
+          <label><input type="checkbox" id="byMethod" checked> Split by method</label>
+          <label><input type="checkbox" id="ignoreQuery" checked> Ignore query string</label>
+        </div>
+      </div>
+      <table class="table" id="freqTable">
+        <thead><tr>
+          <th data-sort="count" class="num sortable">Count</th>
+          <th data-sort="method" class="sortable">Method</th>
+          <th data-sort="url" class="sortable">URL</th>
+          <th>Status codes</th>
+          <th data-sort="avg" class="num sortable">Avg ms</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="panel" id="tlsPanel">
+      <h3>Encrypted &amp; other connections <span class="sub">contents not readable without TLS keys</span></h3>
+      <div id="tls"></div>
+    </div>
+  </section>
+</main>
+
+<aside id="drawer" class="drawer hidden">
+  <div class="drawer-head">
+    <div id="drawerTitle"></div>
+    <button class="btn ghost" id="closeDrawer">Close &#10005;</button>
+  </div>
+  <div class="drawer-body">
+    <div id="callList" class="call-list"></div>
+    <div id="callDetail" class="call-detail"></div>
+  </div>
+</aside>
+<div id="scrim" class="scrim hidden"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
